@@ -44,24 +44,24 @@ jobs:
           sudo apt-get update && sudo apt-get install -y ffmpeg unzip
           pip3 install numpy
 
-      - name: Auto-detect project folder (or unzip uploaded zip)
+      - name: Unzip project and find exact video folder
+        env:
+          VIDEO: ${{ inputs.video_id }}
         run: |
-          PKG=$(find . -maxdepth 4 -name 'package.json' -not -path '*/node_modules/*' | head -n 1)
-          if [ -z "$PKG" ]; then
-            for z in *.zip; do
-              [ -f "$z" ] && echo "Unzipping $z..." && unzip -qo "$z"
-            done
-            PKG=$(find . -maxdepth 4 -name 'package.json' -not -path '*/node_modules/*' | head -n 1)
-          fi
-          if [ -z "$PKG" ]; then
-            echo "ERROR: Repo mein package.json ya project zip nahi mili!"
+          for z in *.zip; do
+            [ -f "$z" ] && echo "Unzipping $z..." && unzip -qo "$z"
+          done
+          SET_FILE=$(find . -maxdepth 6 -path "*/src/videos/${VIDEO}/set.tsx" -not -path '*/node_modules/*' | head -n 1)
+          if [ -z "$SET_FILE" ]; then
+            echo "ERROR: src/videos/${VIDEO}/set.tsx nahi mili! Repo mein ye videos mile:"
+            find . -maxdepth 6 -name "set.tsx" -not -path '*/node_modules/*' || true
             exit 1
           fi
-          CODE_DIR=$(dirname "$PKG")
+          CODE_DIR="${SET_FILE%/src/videos/${VIDEO}/set.tsx}"
           CODE_DIR="${CODE_DIR#./}"
           [ -z "$CODE_DIR" ] && CODE_DIR="."
           echo "CODE_DIR=$CODE_DIR" >> "$GITHUB_ENV"
-          echo "Project found at: $CODE_DIR"
+          echo "Found video '${VIDEO}' inside: $CODE_DIR"
 
       - name: Install Remotion dependencies
         working-directory: ${{ env.CODE_DIR }}
