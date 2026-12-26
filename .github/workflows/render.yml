@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       video_id:
-        description: "Video folder ka naam (code/src/videos/ ke andar)"
+        description: "Video folder ka naam (jaise 03_nain_singh)"
         required: true
         default: "03_nain_singh"
         type: string
@@ -39,36 +39,55 @@ jobs:
         with:
           node-version: 20
 
-      - name: Setup FFmpeg and NumPy (for 30% SFX mix)
+      - name: Setup FFmpeg, Unzip and NumPy
         run: |
-          sudo apt-get update && sudo apt-get install -y ffmpeg
+          sudo apt-get update && sudo apt-get install -y ffmpeg unzip
           pip3 install numpy
 
+      - name: Auto-detect project folder (or unzip uploaded zip)
+        run: |
+          PKG=$(find . -maxdepth 4 -name 'package.json' -not -path '*/node_modules/*' | head -n 1)
+          if [ -z "$PKG" ]; then
+            for z in *.zip; do
+              [ -f "$z" ] && echo "Unzipping $z..." && unzip -qo "$z"
+            done
+            PKG=$(find . -maxdepth 4 -name 'package.json' -not -path '*/node_modules/*' | head -n 1)
+          fi
+          if [ -z "$PKG" ]; then
+            echo "ERROR: Repo mein package.json ya project zip nahi mili!"
+            exit 1
+          fi
+          CODE_DIR=$(dirname "$PKG")
+          CODE_DIR="${CODE_DIR#./}"
+          [ -z "$CODE_DIR" ] && CODE_DIR="."
+          echo "CODE_DIR=$CODE_DIR" >> "$GITHUB_ENV"
+          echo "Project found at: $CODE_DIR"
+
       - name: Install Remotion dependencies
-        working-directory: code
+        working-directory: ${{ env.CODE_DIR }}
         run: npm install
 
       - name: Check audio path from set.tsx
-        working-directory: code
+        working-directory: ${{ env.CODE_DIR }}
         env:
           VIDEO: ${{ inputs.video_id }}
         run: |
           VOICE_REL=$(python3 -c "import re; s=open('src/videos/${VIDEO}/set.tsx').read(); m=re.search(r\"voice\s*:\s*['\\\"]([^'\\\"]+)['\\\"]\", s); print(m.group(1) if m else '')")
           echo "VOICE_REL=$VOICE_REL" >> "$GITHUB_ENV"
           if [ -n "$VOICE_REL" ] && [ ! -f "public/$VOICE_REL" ]; then
-            echo "ERROR: Missing audio file at code/public/$VOICE_REL"
+            echo "ERROR: Missing audio file at ${CODE_DIR}/public/$VOICE_REL"
             exit 1
           fi
-          echo "Audio OK: code/public/${VOICE_REL:-none}"
+          echo "Audio OK: ${CODE_DIR}/public/${VOICE_REL:-none}"
 
       - name: Run Ricks-Clips Gates Check
-        working-directory: code
+        working-directory: ${{ env.CODE_DIR }}
         env:
           VIDEO: ${{ inputs.video_id }}
         run: npx tsx --tsconfig "src/videos/${VIDEO}/tsconfig.json" src/engine/check/gates.ts
 
       - name: Render 3D Video on Cloud (Swangle WebGL)
-        working-directory: code
+        working-directory: ${{ env.CODE_DIR }}
         env:
           VIDEO: ${{ inputs.video_id }}
           REMOTION_LOOK: ${{ inputs.look }}
@@ -81,7 +100,7 @@ jobs:
             --concurrency=100%
 
       - name: Mix 30% SFX + Untouched Voiceover
-        working-directory: code
+        working-directory: ${{ env.CODE_DIR }}
         env:
           VIDEO: ${{ inputs.video_id }}
         run: |
@@ -99,6 +118,6 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: ${{ inputs.video_id }}_${{ inputs.look }}_final.mp4
-          path: code/out/${{ inputs.video_id }}_${{ inputs.look }}_final.mp4
+          path: ${{ env.CODE_DIR }}/out/${{ inputs.video_id }}_${{ inputs.look }}_final.mp4
           archive: false
           retention-days: 7
